@@ -20,39 +20,37 @@ export interface CollageSlot {
  * faithfully echoing the cozy, joyful composition of the reference image!
  */
 const SKETCHBOOK_SLOTS: CollageSlot[] = [
-  // Top band (between TL and TR finders)
-  { cx: 0.34, cy: 0.135, w: 0.21, h: 0.22, prefer: 'lightbulb', tier: 'core' },
-  { cx: 0.50, cy: 0.065, w: 0.10, h: 0.10, prefer: 'smiley', tier: 'rich' },
-  { cx: 0.64, cy: 0.135, w: 0.22, h: 0.22, prefer: 'donut', tier: 'core' },
+  // Top band (between TL and TR finders, tucked neatly near top above row 6)
+  { cx: 0.34, cy: 0.115, w: 0.21, h: 0.21, prefer: 'lightbulb', tier: 'core' },
+  { cx: 0.50, cy: 0.07, w: 0.10, h: 0.10, prefer: 'smiley', tier: 'rich' },
+  { cx: 0.655, cy: 0.115, w: 0.215, h: 0.215, prefer: 'donut', tier: 'core' },
 
-  // Upper sides (right below TL & TR finders, above center text)
-  { cx: 0.065, cy: 0.285, w: 0.10, h: 0.13, prefer: 'tulip', tier: 'balanced' },
-  { cx: 0.17, cy: 0.275, w: 0.10, h: 0.10, prefer: 'mushroom', tier: 'balanced' },
-  { cx: 0.87, cy: 0.275, w: 0.12, h: 0.11, prefer: 'paw', tier: 'rich' },
+  // Left of col 6 timing pattern (x: 0.01..0.15)
+  { cx: 0.08, cy: 0.28, w: 0.11, h: 0.14, prefer: 'tulip', tier: 'balanced' },
+  { cx: 0.08, cy: 0.50, w: 0.11, h: 0.11, prefer: 'cherry', tier: 'balanced' },
+  { cx: 0.08, cy: 0.69, w: 0.10, h: 0.13, prefer: 'ghost', tier: 'balanced' },
+
+  // Right of col 6 timing pattern (x >= 0.21)
+  { cx: 0.245, cy: 0.26, w: 0.105, h: 0.105, prefer: 'mushroom', tier: 'balanced' },
+  { cx: 0.875, cy: 0.275, w: 0.125, h: 0.115, prefer: 'paw', tier: 'rich' },
 
   // Mid band when center text is OFF
-  { cx: 0.50, cy: 0.38, w: 0.23, h: 0.15, prefer: 'butterfly', tier: 'core', avoidCenterText: true },
+  { cx: 0.455, cy: 0.375, w: 0.24, h: 0.16, prefer: 'butterfly', tier: 'core', avoidCenterText: true },
 
-  // Mid-lower left (ice cream + cherries + friendly ghost above BL finder)
-  { cx: 0.065, cy: 0.51, w: 0.10, h: 0.10, prefer: 'cherry', tier: 'balanced' },
-  { cx: 0.15, cy: 0.64, w: 0.18, h: 0.24, prefer: 'iceCream', tier: 'core' },
-  { cx: 0.055, cy: 0.72, w: 0.095, h: 0.12, prefer: 'ghost', tier: 'balanced' },
+  // Mid-lower right of col 6 (ice cream, cloud, cat, heart, umbrella, ladybug, cookie)
+  { cx: 0.245, cy: 0.61, w: 0.165, h: 0.23, prefer: 'iceCream', tier: 'core' },
+  { cx: 0.445, cy: 0.49, w: 0.225, h: 0.145, prefer: 'cloud', tier: 'core' },
+  { cx: 0.415, cy: 0.70, w: 0.215, h: 0.215, prefer: 'cat', tier: 'core' },
+  { cx: 0.555, cy: 0.57, w: 0.105, h: 0.105, prefer: 'bigHeart', tier: 'balanced' },
+  { cx: 0.605, cy: 0.70, w: 0.195, h: 0.175, prefer: 'umbrella', tier: 'core' },
+  { cx: 0.70, cy: 0.525, w: 0.155, h: 0.155, prefer: 'ladybug', tier: 'core' },
+  { cx: 0.865, cy: 0.525, w: 0.165, h: 0.165, prefer: 'cookie', tier: 'core' },
+  { cx: 0.745, cy: 0.665, w: 0.105, h: 0.13, prefer: 'cupcake', tier: 'rich' },
 
-  // Center-lower (smiling cloud, sitting cat, big heart, umbrella)
-  { cx: 0.40, cy: 0.50, w: 0.23, h: 0.15, prefer: 'cloud', tier: 'core' },
-  { cx: 0.36, cy: 0.70, w: 0.22, h: 0.22, prefer: 'cat', tier: 'core' },
-  { cx: 0.52, cy: 0.585, w: 0.11, h: 0.11, prefer: 'bigHeart', tier: 'balanced' },
-  { cx: 0.555, cy: 0.71, w: 0.20, h: 0.17, prefer: 'umbrella', tier: 'core' },
-
-  // Mid-right (ladybug, cookie, tulip/cupcake above alignment square)
-  { cx: 0.68, cy: 0.535, w: 0.16, h: 0.16, prefer: 'ladybug', tier: 'core' },
-  { cx: 0.865, cy: 0.51, w: 0.18, h: 0.18, prefer: 'cookie', tier: 'core' },
-  { cx: 0.70, cy: 0.675, w: 0.10, h: 0.13, prefer: 'cupcake', tier: 'rich' },
-
-  // Bottom band (between BL finder and bottom-right edge, avoiding alignment square around 0.76..0.90)
-  { cx: 0.29, cy: 0.90, w: 0.14, h: 0.11, prefer: 'envelope', tier: 'core' },
-  { cx: 0.435, cy: 0.90, w: 0.13, h: 0.10, prefer: 'crown', tier: 'balanced' },
-  { cx: 0.60, cy: 0.895, w: 0.22, h: 0.17, prefer: 'watermelon', tier: 'core' },
+  // Bottom band (between BL finder and alignment square)
+  { cx: 0.295, cy: 0.90, w: 0.145, h: 0.115, prefer: 'envelope', tier: 'core' },
+  { cx: 0.445, cy: 0.90, w: 0.135, h: 0.105, prefer: 'crown', tier: 'balanced' },
+  { cx: 0.605, cy: 0.895, w: 0.225, h: 0.175, prefer: 'watermelon', tier: 'core' },
 ];
 
 export interface CollageRenderOutput {
@@ -143,7 +141,7 @@ export function buildCollageSvg(
 
     // Exact unified pen width converted to local viewBox coordinates!
     const localSw = penW / scale;
-    const detSw = localSw * 0.88;
+    const detSw = localSw * 0.92;
 
     const transform = [
       `translate(${fmt(cxPx)},${fmt(cyPx)})`,

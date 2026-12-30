@@ -49,10 +49,10 @@ export function buildCollageBase(config: DoodleQRConfig): CollageBase {
   const innerSize = gridSize * modSize;
   const wobbleAmp = getWobbleAmp(config.wobble);
 
-  // Unified marker pen width matching the bold cozy cobalt-blue marker look of the reference image!
-  const penW = Math.max(8.5, modSize * 0.42);
+  // Unified bold marker pen width (~12.9px on 1000px V5) matching measured reference image!
+  const penW = Math.max(10.5, modSize * 0.54);
 
-  // Floating center hand-lettered text (`letschips.xyz`)
+  // Floating center hand-lettered text (`letschips.xyz`), shifted slightly clear of fixed right payload cols
   const hasCenterText = config.showCenterText && config.centerText.trim().length > 0;
   let bannerSvg = '';
   const bannerModuleMask: boolean[][] = Array.from({ length: gridSize }, () =>
@@ -60,9 +60,9 @@ export function buildCollageBase(config: DoodleQRConfig): CollageBase {
   );
 
   if (hasCenterText) {
-    const maxW = innerSize * 0.8;
-    const maxH = innerSize * 0.13;
-    const cx = CANVAS_SIZE / 2;
+    const maxW = innerSize * 0.68;
+    const maxH = innerSize * 0.125;
+    const cx = offsetX + innerSize * 0.455;
     const cy = offsetY + innerSize * 0.375;
 
     const rendered = renderHandTextSvg(
@@ -73,7 +73,7 @@ export function buildCollageBase(config: DoodleQRConfig): CollageBase {
       maxH,
       config.inkColor,
       config.bgColor,
-      penW * 1.05,
+      penW * 0.96,
       rand,
       wobbleAmp
     );
@@ -165,12 +165,13 @@ export function composeFinalDoodleSvg(
     }
   }
 
-  // Adorable mini confetti charms ONLY on remaining dark QR cells (NO boring straight line strips!)
+  // Adorable uniform-stroke gap charms ONLY in open margins outside doodles
   const accentsSvg = renderQArtDeltaAccents(
     matrix,
     skipMask,
     collageInkMask,
     base.heroModuleMask,
+    base.bannerModuleMask,
     config.inkColor,
     config.bgColor,
     penW,
@@ -206,10 +207,29 @@ export function composeFinalDoodleSvg(
     ),
   ].join('');
 
-  // Alignment Patterns (cute rounded concentric squares)
+  // Sleek Alignment Patterns with CONDITIONAL sun dashes ONLY on dark neighboring QR cells!
+  const rayChecks: Array<[number, number, number]> = [
+    [0, -3, 180],
+    [0, 3, 0],
+    [-3, 0, -90],
+    [3, 0, 90],
+    [-3, -3, -135],
+    [-3, 3, -45],
+    [3, -3, 135],
+    [3, 3, 45],
+  ];
   const alignSvg = matrix.alignmentCenters
-    .map(([ar, ac]) =>
-      renderAlignmentPattern(
+    .map(([ar, ac]) => {
+      const rays: number[] = [];
+      for (const [dr, dc, deg] of rayChecks) {
+        const rr = ar + dr;
+        const cc = ac + dc;
+        if (rr >= 0 && rr < size && cc >= 0 && cc < size && matrix.modules[rr][cc] && !skipMask[rr][cc]) {
+          rays.push(deg);
+          skipMask[rr][cc] = true;
+        }
+      }
+      return renderAlignmentPattern(
         offsetX + (ac + 0.5) * modSize,
         offsetY + (ar + 0.5) * modSize,
         modSize,
@@ -218,9 +238,9 @@ export function composeFinalDoodleSvg(
         config.bgColor,
         rand,
         wobbleAmp,
-        []
-      )
-    )
+        rays
+      );
+    })
     .join('');
 
   return [
@@ -247,8 +267,8 @@ export function renderDoodleQR(config: DoodleQRConfig, healLevel = 0): RenderRes
   const target: boolean[][] = Array.from({ length: size }, () => Array(size).fill(false));
   const priority: number[][] = Array.from({ length: size }, (_, r) =>
     Array.from({ length: size }, (_, c) => {
-      if (base.bannerModuleMask[r][c]) return 90;
-      if (base.heroModuleMask[r][c]) return 40;
+      if (base.bannerModuleMask[r][c]) return 120;
+      if (base.heroModuleMask[r][c]) return 105;
       return 10;
     })
   );

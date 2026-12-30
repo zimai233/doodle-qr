@@ -79,11 +79,13 @@ async function sampleCollageMask(
       inkMask[r][c] = isDark;
 
       if (base.bannerModuleMask[r][c]) {
-        priority[r][c] = isDark ? 100 : 85;
+        // Absolute highest priority: keep `letschips.xyz` & surrounding halo spotless!
+        priority[r][c] = 120;
       } else if (base.heroModuleMask[r][c]) {
-        priority[r][c] = isDark ? 75 : 32;
+        // Second highest: push ALL uncontrolled QArt bits OUT of the 16 hero doodles!
+        priority[r][c] = 105;
       } else {
-        priority[r][c] = isDark ? 55 : 10;
+        priority[r][c] = 10;
       }
     }
   }
@@ -148,7 +150,7 @@ export async function generateVerifiedDoodleQR(
     priority ??
     Array.from({ length: base.gridSize }, (_, r) =>
       Array.from({ length: base.gridSize }, (_, c) =>
-        base.bannerModuleMask[r][c] ? 90 : base.heroModuleMask[r][c] ? 40 : 10
+        base.bannerModuleMask[r][c] ? 120 : base.heroModuleMask[r][c] ? 105 : 10
       )
     );
 
@@ -169,7 +171,7 @@ export async function generateVerifiedDoodleQR(
     contrastRatio,
   };
 
-  for (let healLevel = 0; healLevel <= 4; healLevel++) {
+  for (let healLevel = 0; healLevel <= 5; healLevel++) {
     const svg = composeFinalDoodleSvg(config, base, matrix, inkMask, healLevel);
     bestSvg = svg;
 

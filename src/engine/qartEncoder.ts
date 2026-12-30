@@ -66,9 +66,8 @@ interface QArtVersionSpec {
   align: number[];
 }
 
-// Exact ISO/IEC 18004 Level L specs for versions 4..10
+// Exact ISO/IEC 18004 Level L specs for versions 5..10 (V5 gives 672 free QArt bits in 1 RS block!)
 const QART_SPECS_L: QArtVersionSpec[] = [
-  { version: 4, size: 33, totalCW: 100, dataCW: 80, ecPerBlock: 20, blocks: 1, align: [6, 26] },
   { version: 5, size: 37, totalCW: 134, dataCW: 108, ecPerBlock: 26, blocks: 1, align: [6, 30] },
   { version: 6, size: 41, totalCW: 172, dataCW: 136, ecPerBlock: 18, blocks: 2, align: [6, 34] },
   { version: 7, size: 45, totalCW: 196, dataCW: 156, ecPerBlock: 20, blocks: 2, align: [6, 22, 38] },
@@ -158,15 +157,14 @@ function maskBit(mask: number, r: number, c: number): number {
 export function selectQArtSpec(content: string): QArtVersionSpec | null {
   const bytes = new TextEncoder().encode(content);
   const len = bytes.length;
-  // Choose version with generous free padding bytes (ideally >= 45% free bits for full-canvas art!)
+  // Choose smallest version (V5..V10) where >= 56% of data bytes are free for dot-free art!
   for (const spec of QART_SPECS_L) {
     const headerBits = spec.version <= 9 ? 12 : 20;
     const fixedBytes = Math.ceil((headerBits + len * 8 + 4) / 8);
-    if (fixedBytes <= spec.dataCW - Math.max(24, Math.floor(spec.dataCW * 0.4))) {
+    if (fixedBytes <= Math.floor(spec.dataCW * 0.44)) {
       return spec;
     }
   }
-  // Still allow V10 if payload fits with >= 18 free bytes
   const v10 = QART_SPECS_L[QART_SPECS_L.length - 1];
   const fixedV10 = Math.ceil((20 + len * 8 + 4) / 8);
   if (fixedV10 <= v10.dataCW - 18) return v10;
