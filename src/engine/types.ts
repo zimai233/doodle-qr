@@ -37,10 +37,13 @@ export interface DoodleQRConfig {
 export interface QRMatrixData {
   size: number;
   version: number;
-  ecLevel: 'H' | 'Q' | 'M';
+  ecLevel: 'L' | 'M' | 'Q' | 'H';
   modules: boolean[][];
   functional: boolean[][];
   alignmentCenters: Array<[number, number]>;
+  isQArt?: boolean;
+  freeBits?: number;
+  maskPattern?: number;
 }
 
 export interface HeroPlacement {

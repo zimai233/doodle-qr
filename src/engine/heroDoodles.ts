@@ -1,686 +1,330 @@
-import { fmt, wobbleRange, type RandFn } from './prng';
-import type { HeroPlacement, QRMatrixData, RichnessLevel, ThemePackId } from './types';
+import { fmt } from './prng';
+import type { ThemePackId } from './types';
 
-interface HeroRenderCtx {
-  x: number;
-  y: number;
-  wPx: number;
-  hPx: number;
-  penW: number;
-  ink: string;
-  bg: string;
-  isDark: (dr: number, dc: number) => boolean;
-}
-
-interface HeroRecipe {
+export interface HeroRecipe {
   id: string;
   name: string;
-  w: number;
-  h: number;
+  /** Natural aspect ratio (width / height) */
+  aspect: number;
   packs: ThemePackId[];
-  /** Preferred module pattern: 1 = dark, 0 = light, -1 = flexible garnish */
-  mask: number[][];
-  /**
-   * Renders smooth uniform-pen cubic-Bezier artwork on local (w*20) x (h*20) canvas.
-   * Interiors stay TRANSPARENT (fill="none") — never stamping opaque white wipes!
-   */
-  renderInk: (sw: string, det: string, ink: string, isDark: (dr: number, dc: number) => boolean) => string;
+  /** Authored on local viewBox `0 0 vbW vbH` */
+  vbW: number;
+  vbH: number;
+  renderInk: (det: string, ink: string, bg: string) => string;
 }
 
-/** Tiny helper: cell center coordinates in local (w*20) x (h*20) space */
-const cx = (dc: number) => dc * 20 + 10;
-const cy = (dr: number) => dr * 20 + 10;
+const dotAt = (x: number, y: number, r: number, ink: string) =>
+  `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${fmt(r)}" fill="${ink}" stroke="none" />`;
 
-function sprinkleAt(x: number, y: number, angDeg: number, det: string, ink: string): string {
+const sprinkleAt = (x: number, y: number, angDeg: number, det: string, ink: string, len = 4.6) => {
   const rad = (angDeg * Math.PI) / 180;
-  const dx = Math.cos(rad) * 4.2;
-  const dy = Math.sin(rad) * 4.2;
+  const dx = Math.cos(rad) * len;
+  const dy = Math.sin(rad) * len;
   return `<line x1="${fmt(x - dx)}" y1="${fmt(y - dy)}" x2="${fmt(x + dx)}" y2="${fmt(y + dy)}" stroke="${ink}" stroke-width="${det}" stroke-linecap="round" />`;
-}
+};
 
-function dotAt(x: number, y: number, r: number, ink: string): string {
-  return `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${fmt(r)}" fill="${ink}" stroke="none" />`;
-}
-
-function xAt(x: number, y: number, det: string, ink: string): string {
-  return `<path d="M ${fmt(x - 3.6)} ${fmt(y - 3.6)} L ${fmt(x + 3.6)} ${fmt(y + 3.6)} M ${fmt(x + 3.6)} ${fmt(y - 3.6)} L ${fmt(x - 3.6)} ${fmt(y + 3.6)}" stroke="${ink}" stroke-width="${det}" stroke-linecap="round" />`;
-}
-
-function miniSparkleAt(x: number, y: number, ink: string): string {
-  return `<path d="M ${fmt(x)} ${fmt(y - 5.5)} Q ${fmt(x + 1.8)} ${fmt(y - 1.8)} ${fmt(x + 5.5)} ${fmt(y)} Q ${fmt(x + 1.8)} ${fmt(y + 1.8)} ${fmt(x)} ${fmt(y + 5.5)} Q ${fmt(x - 1.8)} ${fmt(y + 1.8)} ${fmt(x - 5.5)} ${fmt(y)} Q ${fmt(x - 1.8)} ${fmt(y - 1.8)} ${fmt(x)} ${fmt(y - 5.5)} Z" fill="${ink}" stroke="none" />`;
-}
-
-function wrapHeroSvg(recipe: HeroRecipe, ctx: HeroRenderCtx): string {
-  const vbW = recipe.w * 20;
-  const vbH = recipe.h * 20;
-  const scaleX = ctx.wPx / vbW;
-  const scaleY = ctx.hPx / vbH;
-  const avgScale = (scaleX + scaleY) / 2;
-
-  const localSw = ctx.penW / avgScale;
-  const detailSw = localSw * 0.88;
-  const swStr = fmt(localSw);
-  const detStr = fmt(detailSw);
-
-  const transform = `translate(${fmt(ctx.x)},${fmt(ctx.y)}) scale(${fmt(scaleX)},${fmt(scaleY)})`;
-  const ink = `<g fill="none" stroke="${ctx.ink}" stroke-width="${swStr}" stroke-linecap="round" stroke-linejoin="round">${recipe.renderInk(swStr, detStr, ctx.ink, ctx.isDark)}</g>`;
-
-  return `<g class="hero-${recipe.id}" transform="${transform}">${ink}</g>`;
-}
+const xAt = (x: number, y: number, det: string, ink: string, r = 3.8) =>
+  `<path d="M ${fmt(x - r)} ${fmt(y - r)} L ${fmt(x + r)} ${fmt(y + r)} M ${fmt(x + r)} ${fmt(y - r)} L ${fmt(x - r)} ${fmt(y + r)}" stroke="${ink}" stroke-width="${det}" stroke-linecap="round" />`;
 
 /**
- * 16 smooth, plump, designer-crafted uniform-pen cubic-Bezier hero illustrations.
- * Outlines pass cleanly over outer module centers (10, 30, 50, 70, 90),
- * interiors are transparent, and dynamic cute details align strictly to dark QR cells!
+ * 20 charming, plump, smooth cubic-Bezier sketchbook illustrations
+ * drawn with ONE unified marker pen width (penW) and clean transparent interiors.
  */
 export const HERO_RECIPES: HeroRecipe[] = [
   {
     id: 'cat',
     name: '微笑小猫',
-    w: 5,
-    h: 5,
+    aspect: 1.0,
     packs: ['mix', 'nature'],
-    mask: [
-      [-1, 1, 0, 1, -1],
-      [-1, 1, 0, 1, -1],
-      [0, 1, 0, 1, 0],
-      [1, 0, 0, 0, 1],
-      [1, 1, 1, 1, 1],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      const extras: string[] = [];
-      // Optional tiny sparkles/hearts in dark corners around ears
-      if (isDark(0, 0)) extras.push(dotAt(cx(0), cy(0), 4.6, ink));
-      if (isDark(0, 4)) extras.push(miniSparkleAt(cx(4), cy(0), ink));
-      if (isDark(1, 0)) extras.push(sprinkleAt(cx(0), cy(1), -20, det, ink));
-      if (isDark(1, 4)) extras.push(sprinkleAt(cx(4), cy(1), 20, det, ink));
-      // Subtle whiskers/fur spot on dark interior cells
-      if (isDark(2, 2)) extras.push(dotAt(50, 52, 4.4, ink));
-      if (isDark(3, 1)) extras.push(dotAt(cx(1), cy(3), 4.0, ink));
-      if (isDark(3, 3)) extras.push(dotAt(cx(3), cy(3), 4.0, ink));
-      return `
-        <path d="M 30 90 C 16 88 18 68 28 54 C 24 44 26 22 30 10 C 36 10 42 22 50 22 C 58 22 64 10 70 10 C 74 22 76 44 72 54 C 82 68 84 88 70 90 Z" />
-        <path d="M 28 90 C 10 90 6 72 14 66" />
-        <path d="M 46 76 L 46 90 M 54 76 L 54 90" />
-        ${dotAt(40, 38, 4.2, ink)}
-        ${dotAt(60, 38, 4.2, ink)}
-        <path stroke-width="${det}" d="M 44 48 Q 50 55 56 48" />
-        ${extras.join('')}
-      `;
-    },
+    vbW: 100,
+    vbH: 100,
+    renderInk: (det, ink) => `
+      <path d="M 33 90 C 21 88 22 68 31 54 C 28 43 29 22 33 12 C 38 11 43 22 50 22 C 57 22 62 11 67 12 C 71 22 72 43 69 54 C 78 68 79 88 67 90 Z" />
+      <path d="M 32 89 C 14 89 9 72 17 65" />
+      <path d="M 46 76 L 46 89 M 54 76 L 54 89" />
+      ${dotAt(41, 38, 4.0, ink)}
+      ${dotAt(59, 38, 4.0, ink)}
+      <path stroke-width="${det}" d="M 44 48 Q 50 56 56 48" />
+    `,
   },
   {
     id: 'donut',
     name: '糖针甜甜圈',
-    w: 5,
-    h: 5,
+    aspect: 1.0,
     packs: ['mix', 'sweets'],
-    mask: [
-      [0, 1, 1, 1, 0],
-      [1, 0, -1, 0, 1],
-      [1, -1, 0, -1, 1],
-      [1, 0, -1, 0, 1],
-      [0, 1, 1, 1, 0],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      // Mid-ring sprinkle positions strictly outside the r=14 inner donut hole (radius ~26-30 from 50,50)
-      const garnishes: Array<[number, number, number, number, number]> = [
-        [1, 2, 50, 22, -22],
-        [2, 1, 22, 50, 68],
-        [2, 3, 78, 50, -55],
-        [3, 2, 50, 78, 24],
-        [1, 1, 30, 30, 38],
-        [1, 3, 70, 30, -40],
-        [3, 1, 30, 70, -35],
-        [3, 3, 70, 70, 52],
-        [0, 0, 12, 12, 45],
-        [0, 4, 88, 12, -45],
-        [4, 0, 12, 88, -45],
-        [4, 4, 88, 88, 45],
-      ];
-      const sp = garnishes
-        .filter(([dr, dc]) => isDark(dr, dc))
-        .map(([, , sx, sy, ang]) => sprinkleAt(sx, sy, ang, det, ink))
-        .join('');
-      return `
-        <path d="M 50 10 C 66 8 78 14 84 24 C 92 34 92 50 89 62 C 86 78 74 88 58 90 C 42 92 26 88 18 76 C 9 64 9 46 13 34 C 18 18 34 11 50 10 Z" />
-        <circle cx="50" cy="50" r="14" />
-        ${sp}
-      `;
-    },
+    vbW: 100,
+    vbH: 100,
+    renderInk: (det, ink) => `
+      <path d="M 50 10 C 66 8 78 14 85 24 C 92 34 92 50 89 62 C 86 78 74 88 58 90 C 42 92 25 87 17 75 C 8 63 9 45 14 33 C 19 18 34 11 50 10 Z" />
+      <circle cx="50" cy="50" r="14.5" />
+      ${sprinkleAt(50, 22, -18, det, ink, 4.2)}
+      ${sprinkleAt(72, 30, -52, det, ink, 4.0)}
+      ${sprinkleAt(79, 51, 78, det, ink, 4.0)}
+      ${sprinkleAt(69, 73, 38, det, ink, 4.0)}
+      ${sprinkleAt(48, 79, -12, det, ink, 4.0)}
+      ${sprinkleAt(27, 68, -58, det, ink, 4.0)}
+      ${sprinkleAt(22, 46, 84, det, ink, 4.0)}
+      ${sprinkleAt(31, 27, 36, det, ink, 4.0)}
+    `,
   },
   {
     id: 'lightbulb',
     name: '灵感小灯泡',
-    w: 4,
-    h: 5,
+    aspect: 0.92,
     packs: ['mix'],
-    mask: [
-      [-1, 1, 1, -1],
-      [1, 0, 0, 1],
-      [1, 0, 0, 1],
-      [-1, 1, 1, -1],
-      [0, 1, 1, 0],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      const rays: string[] = [];
-      if (isDark(0, 0)) rays.push(`<path stroke-width="${det}" d="M 6 6 L 16 15" />`);
-      if (isDark(0, 3)) rays.push(`<path stroke-width="${det}" d="M 74 6 L 64 15" />`);
-      if (isDark(3, 0)) rays.push(`<path stroke-width="${det}" d="M 6 70 L 18 63" />`);
-      if (isDark(3, 3)) rays.push(`<path stroke-width="${det}" d="M 74 70 L 62 63" />`);
-      if (isDark(1, 1)) rays.push(dotAt(cx(1), cy(1), 4.0, ink));
-      if (isDark(1, 2)) rays.push(dotAt(cx(2), cy(1), 4.0, ink));
-      return `
-        <path d="M 28 70 C 26 58 10 50 10 34 C 10 18 24 10 40 10 C 56 10 70 18 70 34 C 70 50 54 58 52 70 Z" />
-        <path stroke-width="${det}" d="M 31 68 L 32 42 Q 36 35 40 44 Q 44 35 48 42 L 49 68" />
-        <path d="M 29 79 L 51 79 M 32 90 L 48 90" />
-        ${rays.join('')}
-      `;
-    },
+    vbW: 100,
+    vbH: 108,
+    renderInk: (det) => `
+      <path d="M 37 74 C 35 61 21 53 21 37 C 21 20 34 11 50 11 C 66 11 79 20 79 37 C 79 53 65 61 63 74 Z" />
+      <path stroke-width="${det}" d="M 41 72 L 42 46 Q 46 39 50 48 Q 54 39 58 46 L 59 72" />
+      <path d="M 38 84 L 62 84 M 42 94 L 58 94" />
+      <path stroke-width="${det}" d="M 12 14 L 20 22 M 88 14 L 80 22 M 6 38 L 14 38 M 94 38 L 86 38 M 11 62 L 19 57 M 89 62 L 81 57" />
+    `,
   },
   {
     id: 'iceCream',
     name: '甜筒冰淇淋',
-    w: 4,
-    h: 5,
+    aspect: 0.78,
     packs: ['mix', 'sweets'],
-    mask: [
-      [0, 1, 1, 0],
-      [1, -1, -1, 1],
-      [1, 1, 1, 1],
-      [0, 1, 1, 0],
-      [0, -1, -1, 0],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      const extras: string[] = [];
-      if (isDark(1, 1)) extras.push(sprinkleAt(cx(1), cy(1), -32, det, ink));
-      if (isDark(1, 2)) extras.push(sprinkleAt(cx(2), cy(1), 36, det, ink));
-      if (isDark(3, 1)) extras.push(xAt(cx(1) + 2, cy(3) - 4, det, ink));
-      if (isDark(3, 2)) extras.push(xAt(cx(2) - 2, cy(3) - 4, det, ink));
-      if (isDark(0, 0)) extras.push(miniSparkleAt(cx(0), cy(0), ink));
-      if (isDark(0, 3)) extras.push(dotAt(cx(3), cy(0), 4.0, ink));
-      return `
-        <path d="M 14 48 L 40 92 L 66 48" />
-        <path d="M 12 48 C 6 38 10 24 22 20 C 24 10 34 8 40 8 C 46 8 56 10 58 20 C 70 24 74 38 68 48 Q 59 54 50 47 Q 40 55 30 47 Q 21 54 12 48 Z" />
-        <path stroke-width="${det}" d="M 38 68 L 43 73 M 43 68 L 38 73" />
-        ${extras.join('')}
-      `;
-    },
+    vbW: 84,
+    vbH: 108,
+    renderInk: (det, ink) => `
+      <path d="M 16 48 L 42 98 L 68 48" />
+      <path d="M 14 48 C 7 38 11 23 23 19 C 26 9 35 6 42 6 C 49 6 58 9 61 19 C 73 23 77 38 70 48 Q 61 55 52 47 Q 42 56 32 47 Q 23 55 14 48 Z" />
+      ${sprinkleAt(31, 24, -30, det, ink, 3.8)}
+      ${sprinkleAt(51, 21, 32, det, ink, 3.8)}
+      ${sprinkleAt(57, 35, -45, det, ink, 3.6)}
+      ${sprinkleAt(30, 36, 18, det, ink, 3.6)}
+      ${xAt(33, 60, det, ink, 3.4)}
+      ${xAt(51, 60, det, ink, 3.4)}
+      ${xAt(42, 72, det, ink, 3.4)}
+    `,
   },
   {
     id: 'watermelon',
     name: '西瓜切片',
-    w: 5,
-    h: 4,
+    aspect: 1.25,
     packs: ['mix', 'sweets', 'nature'],
-    mask: [
-      [0, 0, 1, 0, 0],
-      [0, 1, -1, 1, 0],
-      [1, -1, -1, -1, 1],
-      [1, 1, 1, 1, 1],
-    ],
-    renderInk: (_sw, _det, ink, isDark) => {
-      const seeds: string[] = [];
-      if (isDark(1, 2)) seeds.push(dotAt(cx(2), cy(1), 4.0, ink));
-      if (isDark(2, 1)) seeds.push(dotAt(cx(1), cy(2), 4.0, ink));
-      if (isDark(2, 2)) seeds.push(dotAt(cx(2), cy(2), 4.0, ink));
-      if (isDark(2, 3)) seeds.push(dotAt(cx(3), cy(2), 4.0, ink));
-      return `
-        <path d="M 50 10 Q 56 14 88 60 Q 50 76 12 60 Q 44 14 50 10 Z" />
-        <path d="M 18 52 Q 50 68 82 52" />
-        ${seeds.join('')}
-      `;
-    },
+    vbW: 108,
+    vbH: 86,
+    renderInk: (_det, ink) => `
+      <path d="M 54 10 Q 59 13 96 63 Q 54 81 12 63 Q 49 13 54 10 Z" />
+      <path d="M 19 54 Q 54 71 89 54" />
+      ${dotAt(54, 33, 3.4, ink)}
+      ${dotAt(40, 46, 3.4, ink)}
+      ${dotAt(54, 48, 3.4, ink)}
+      ${dotAt(68, 46, 3.4, ink)}
+    `,
   },
   {
     id: 'cloud',
     name: '微笑云朵',
-    w: 5,
-    h: 3,
+    aspect: 1.55,
     packs: ['mix', 'nature'],
-    mask: [
-      [0, 1, 1, 0, 0],
-      [1, 0, -1, 1, 1],
-      [1, 1, 1, 1, 1],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      const extras: string[] = [];
-      if (isDark(0, 4)) extras.push(miniSparkleAt(cx(4), cy(0), ink));
-      if (isDark(1, 1)) extras.push(dotAt(cx(1), cy(1), 3.6, ink));
-      if (isDark(1, 2)) extras.push(dotAt(cx(2), cy(1), 3.6, ink));
-      return `
-        <path d="M 14 50 C 4 50 6 30 19 26 C 22 10 46 8 56 20 C 68 14 80 22 80 34 C 92 36 92 50 82 50 Z" />
-        <path stroke-width="${det}" d="M 37 36 Q 41 30 45 36 M 55 36 Q 59 30 63 36" />
-        ${extras.join('')}
-      `;
-    },
+    vbW: 112,
+    vbH: 72,
+    renderInk: (det) => `
+      <path d="M 18 60 C 6 60 6 38 20 34 C 22 14 48 10 60 24 C 74 16 88 26 88 40 C 102 42 102 60 90 60 Z" />
+      <path stroke-width="${det}" d="M 42 42 Q 46 35 50 42 M 62 42 Q 66 35 70 42" />
+      <path stroke-width="${det}" d="M 52 50 Q 56 54 60 50" />
+    `,
   },
   {
     id: 'umbrella',
     name: '小雨伞',
-    w: 5,
-    h: 4,
+    aspect: 1.2,
     packs: ['mix', 'nature'],
-    mask: [
-      [-1, 1, 1, 1, -1],
-      [1, 0, 0, 0, 1],
-      [0, 0, 1, 0, 0],
-      [0, 1, 1, 0, 0],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      const drops: string[] = [];
-      if (isDark(0, 0)) drops.push(`<path stroke-width="${det}" d="M 12 6 L 8 15" />`);
-      if (isDark(0, 4)) drops.push(`<path stroke-width="${det}" d="M 88 6 L 84 15" />`);
-      if (isDark(1, 1)) drops.push(dotAt(cx(1), cy(1), 3.4, ink));
-      if (isDark(1, 3)) drops.push(dotAt(cx(3), cy(1), 3.4, ink));
-      return `
-        <path d="M 10 38 C 14 16 30 10 50 10 C 70 10 86 16 90 38 Q 80 32 70 38 Q 60 32 50 38 Q 40 32 30 38 Q 20 32 10 38 Z" />
-        <path d="M 50 4 L 50 10 M 50 36 L 50 66 C 50 74 36 74 34 65" />
-        ${drops.join('')}
-      `;
-    },
+    vbW: 104,
+    vbH: 86,
+    renderInk: (det) => `
+      <path d="M 10 43 C 14 18 31 11 52 11 C 73 11 90 18 94 43 Q 83 36 73 43 Q 62 36 52 43 Q 42 36 31 43 Q 21 36 10 43 Z" />
+      <path d="M 52 4 L 52 11 M 52 41 L 52 70 C 52 79 38 79 36 70" />
+      <path stroke-width="${det}" d="M 22 5 L 18 13 M 82 5 L 78 13" />
+    `,
   },
   {
     id: 'ladybug',
     name: '波点小瓢虫',
-    w: 4,
-    h: 4,
+    aspect: 0.96,
     packs: ['mix', 'nature'],
-    mask: [
-      [0, 1, 1, 0],
-      [1, -1, -1, 1],
-      [1, -1, -1, 1],
-      [0, 1, 1, 0],
-    ],
-    renderInk: (_sw, det, ink, isDark) => {
-      const dots: string[] = [];
-      if (isDark(1, 1)) dots.push(dotAt(cx(1) - 1, cy(1) + 4, 4.4, ink));
-      if (isDark(1, 2)) dots.push(dotAt(cx(2) + 1, cy(1) + 4, 4.4, ink));
-      if (isDark(2, 1)) dots.push(dotAt(cx(1) - 1, cy(2) - 1, 4.2, ink));
-      if (isDark(2, 2)) dots.push(dotAt(cx(2) + 1, cy(2) - 1, 4.2, ink));
-      return `
-        <path stroke-width="${det}" d="M 32 16 Q 27 8 22 9 M 48 16 Q 53 8 58 9" />
-        <ellipse cx="40" cy="43" rx="28" ry="27" />
-        <path d="M 40 24 L 40 70 M 18 28 Q 40 22 62 28" />
-        ${dots.join('')}
-      `;
-    },
+    vbW: 92,
+    vbH: 96,
+    renderInk: (det, ink) => `
+      <path stroke-width="${det}" d="M 38 20 Q 32 10 25 11 M 54 20 Q 60 10 67 11" />
+      <ellipse cx="46" cy="52" rx="31" ry="30" />
+      <path d="M 46 31 L 46 82 M 21 35 Q 46 28 71 35" />
+      ${dotAt(33, 50, 4.4, ink)}
+      ${dotAt(59, 51, 4.4, ink)}
+      ${dotAt(34, 65, 3.8, ink)}
+      ${dotAt(57, 66, 3.8, ink)}
+    `,
   },
   {
     id: 'cookie',
     name: '巧克力曲奇',
-    w: 4,
-    h: 4,
+    aspect: 1.0,
     packs: ['mix', 'sweets'],
-    mask: [
-      [0, 1, 1, 0],
-      [1, -1, -1, 1],
-      [1, -1, -1, 1],
-      [0, 1, 1, 0],
-    ],
-    renderInk: (_sw, _det, ink, isDark) => {
-      const chips: string[] = [];
-      if (isDark(1, 1)) chips.push(dotAt(cx(1), cy(1), 4.4, ink));
-      if (isDark(1, 2)) chips.push(dotAt(cx(2) - 2, cy(1) + 2, 4.0, ink));
-      if (isDark(2, 1)) chips.push(dotAt(cx(1), cy(2), 4.4, ink));
-      if (isDark(2, 2)) chips.push(dotAt(cx(2), cy(2), 4.4, ink));
-      if (isDark(0, 3)) chips.push(dotAt(cx(3), cy(0), 3.6, ink));
-      return `
-        <path d="M 48 11 C 28 7 10 22 10 40 C 10 58 24 72 42 71 C 60 70 72 56 70 39 C 60 40 56 34 56 26 C 48 26 46 20 48 11 Z" />
-        ${chips.join('')}
-      `;
-    },
+    vbW: 96,
+    vbH: 96,
+    renderInk: (_det, ink) => `
+      <path d="M 58 12 C 34 7 12 24 12 48 C 12 72 30 87 52 85 C 74 83 88 66 85 45 C 73 46 68 39 68 29 C 58 29 55 22 58 12 Z" />
+      ${dotAt(35, 33, 4.2, ink)}
+      ${dotAt(28, 55, 4.5, ink)}
+      ${dotAt(49, 49, 4.2, ink)}
+      ${dotAt(47, 69, 4.0, ink)}
+      ${dotAt(68, 61, 4.2, ink)}
+      ${dotAt(80, 22, 2.8, ink)}
+    `,
   },
   {
     id: 'envelope',
     name: '小情书信封',
-    w: 4,
-    h: 3,
+    aspect: 1.32,
     packs: ['mix', 'sweets'],
-    mask: [
-      [1, 1, 1, 1],
-      [1, 0, 0, 1],
-      [1, 1, 1, 1],
-    ],
-    renderInk: (_sw, _det, ink, isDark) => {
-      const extras: string[] = [];
-      if (isDark(1, 1)) extras.push(dotAt(cx(1), cy(1), 3.8, ink));
-      if (isDark(1, 2)) extras.push(dotAt(cx(2), cy(1), 3.8, ink));
-      return `
-        <rect x="8" y="8" width="64" height="44" rx="6" />
-        <path d="M 10 10 L 40 33 L 70 10" />
-        ${dotAt(40, 33, 4.0, ink)}
-        ${extras.join('')}
-      `;
-    },
+    vbW: 96,
+    vbH: 72,
+    renderInk: (_det, ink) => `
+      <rect x="8" y="8" width="80" height="56" rx="7" />
+      <path d="M 10 11 L 48 40 L 86 11" />
+      ${dotAt(48, 40, 4.4, ink)}
+    `,
   },
   {
     id: 'crown',
     name: '可爱小皇冠',
-    w: 4,
-    h: 3,
+    aspect: 1.35,
     packs: ['mix', 'sweets'],
-    mask: [
-      [1, 0, 1, 0],
-      [1, 0, 0, 1],
-      [1, 1, 1, 1],
-    ],
-    renderInk: (_sw, _det, ink, isDark) => {
-      const gems: string[] = [];
-      if (isDark(1, 1)) gems.push(dotAt(cx(1), cy(1) + 4, 3.8, ink));
-      if (isDark(1, 2)) gems.push(dotAt(cx(2), cy(1) + 4, 3.8, ink));
-      return `
-        <path d="M 12 50 L 10 14 L 28 30 L 40 10 L 52 30 L 70 14 L 68 50 Q 40 54 12 50 Z" />
-        ${gems.join('')}
-      `;
-    },
+    vbW: 96,
+    vbH: 70,
+    renderInk: () => `
+      <path d="M 14 58 L 10 16 L 32 35 L 48 11 L 64 35 L 86 16 L 82 58 Q 48 62 14 58 Z" />
+    `,
   },
   {
     id: 'ghost',
     name: '软萌小幽灵',
-    w: 3,
-    h: 4,
+    aspect: 0.78,
     packs: ['mix', 'sweets'],
-    mask: [
-      [0, 1, 0],
-      [1, 0, 1],
-      [1, 0, 1],
-      [1, 0, 1],
-    ],
-    renderInk: (_sw, _det, ink, isDark) => {
-      const extras: string[] = [];
-      if (isDark(2, 1)) extras.push(dotAt(cx(1), cy(2), 3.6, ink));
-      return `
-        <path d="M 10 68 L 10 34 C 10 18 19 10 30 10 C 41 10 50 18 50 34 L 50 68 Q 43 59 37 68 Q 30 59 23 68 Q 17 59 10 68 Z" />
-        ${dotAt(23, 33, 3.8, ink)}
-        ${dotAt(37, 33, 3.8, ink)}
-        ${extras.join('')}
-      `;
-    },
+    vbW: 72,
+    vbH: 92,
+    renderInk: (_det, ink) => `
+      <path d="M 12 78 L 12 38 C 12 19 22 10 36 10 C 50 10 60 19 60 38 L 60 78 Q 52 68 44 78 Q 36 68 28 78 Q 20 68 12 78 Z" />
+      ${dotAt(27, 37, 4.2, ink)}
+      ${dotAt(45, 37, 4.2, ink)}
+    `,
   },
   {
     id: 'cherry',
     name: '双子小樱桃',
-    w: 3,
-    h: 3,
+    aspect: 1.0,
     packs: ['mix', 'sweets', 'nature'],
-    mask: [
-      [0, 1, 0],
-      [1, 0, 1],
-      [1, 0, 1],
-    ],
-    renderInk: (_sw, det, _ink, _isDark) => `
-      <path stroke-width="${det}" d="M 18 33 Q 24 10 34 10 Q 42 18 42 30" />
-      <path stroke-width="${det}" d="M 34 10 Q 44 6 50 14 Q 40 16 34 10 Z" />
-      <circle cx="17" cy="43" r="10.5" />
-      <circle cx="43" cy="41" r="10.5" />
+    vbW: 76,
+    vbH: 76,
+    renderInk: (det) => `
+      <path stroke-width="${det}" d="M 22 41 Q 29 12 43 11 Q 53 21 53 38" />
+      <path stroke-width="${det}" d="M 43 11 Q 56 6 63 16 Q 50 19 43 11 Z" />
+      <circle cx="21" cy="54" r="13.5" />
+      <circle cx="54" cy="51" r="13.5" />
     `,
   },
   {
     id: 'tulip',
     name: '手绘郁金香',
-    w: 3,
-    h: 4,
+    aspect: 0.78,
     packs: ['mix', 'nature'],
-    mask: [
-      [1, 1, 1],
-      [1, 1, 1],
-      [0, 1, 0],
-      [0, 1, 0],
-    ],
-    renderInk: (_sw, det, _ink, _isDark) => `
-      <path stroke-width="${det}" d="M 30 40 L 30 72 M 30 62 Q 14 58 12 48 M 30 58 Q 46 54 48 44" />
-      <path d="M 30 39 C 14 39 10 24 12 12 L 22 20 L 30 9 L 38 20 L 48 12 C 50 24 46 39 30 39 Z" />
+    vbW: 72,
+    vbH: 92,
+    renderInk: (det) => `
+      <path stroke-width="${det}" d="M 36 46 L 36 82 M 36 72 Q 17 67 14 55 M 36 66 Q 55 61 58 49" />
+      <path d="M 36 46 C 17 46 12 28 15 14 L 26 24 L 36 10 L 46 24 L 57 14 C 60 28 55 46 36 46 Z" />
     `,
   },
   {
     id: 'mushroom',
     name: '波点小蘑菇',
-    w: 3,
-    h: 3,
+    aspect: 1.0,
     packs: ['mix', 'nature'],
-    mask: [
-      [0, 1, 0],
-      [1, 1, 1],
-      [0, 1, 0],
-    ],
-    renderInk: (_sw, _det, ink, isDark) => {
-      const dots: string[] = [];
-      if (isDark(1, 0)) dots.push(dotAt(18, 22, 3.2, ink));
-      if (isDark(1, 2)) dots.push(dotAt(42, 23, 3.2, ink));
-      return `
-        <path d="M 22 33 L 21 51 Q 30 54 39 51 L 38 33" />
-        <path d="M 8 33 C 8 15 19 8 30 8 C 41 8 52 15 52 33 Z" />
-        ${dots.join('')}
-      `;
-    },
+    vbW: 76,
+    vbH: 76,
+    renderInk: (_det, ink) => `
+      <path d="M 28 42 L 26 64 Q 38 68 50 64 L 48 42" />
+      <path d="M 10 42 C 10 19 24 10 38 10 C 52 10 66 19 66 42 Z" />
+      ${dotAt(27, 27, 3.6, ink)}
+      ${dotAt(48, 29, 3.8, ink)}
+    `,
   },
   {
     id: 'smiley',
     name: '开心笑脸',
-    w: 3,
-    h: 3,
+    aspect: 1.0,
     packs: ['mix', 'nature'],
-    mask: [
-      [0, 1, 0],
-      [1, 0, 1],
-      [0, 1, 0],
-    ],
-    renderInk: (_sw, det, ink, _isDark) => `
-      <circle cx="30" cy="30" r="22" />
-      ${dotAt(22, 24, 3.4, ink)}
-      ${dotAt(38, 24, 3.4, ink)}
-      <path stroke-width="${det}" d="M 19 35 Q 30 46 41 35" />
+    vbW: 76,
+    vbH: 76,
+    renderInk: (det, ink) => `
+      <circle cx="38" cy="38" r="28" />
+      ${dotAt(28, 30, 3.8, ink)}
+      ${dotAt(48, 30, 3.8, ink)}
+      <path stroke-width="${det}" d="M 24 44 Q 38 58 52 44" />
+    `,
+  },
+  {
+    id: 'bigHeart',
+    name: '手绘爱心',
+    aspect: 1.05,
+    packs: ['mix', 'sweets', 'nature', 'minimal'],
+    vbW: 84,
+    vbH: 80,
+    renderInk: () => `
+      <path d="M 42 70 C 18 52 8 36 11 22 C 14 10 29 8 42 22 C 55 8 70 10 73 22 C 76 36 66 52 42 70 Z" />
+    `,
+  },
+  {
+    id: 'cupcake',
+    name: '奶油纸杯蛋糕',
+    aspect: 0.85,
+    packs: ['mix', 'sweets'],
+    vbW: 82,
+    vbH: 96,
+    renderInk: (det, ink) => `
+      <path d="M 18 50 L 25 85 Q 41 89 57 85 L 64 50" />
+      <path stroke-width="${det}" d="M 32 52 L 35 84 M 50 52 L 47 84" />
+      <path d="M 15 50 C 7 40 14 27 25 27 C 28 16 40 13 50 18 C 60 15 68 22 67 30 C 77 33 77 48 67 50 Z" />
+      ${dotAt(41, 10, 4.4, ink)}
+    `,
+  },
+  {
+    id: 'butterfly',
+    name: '灵动小蝴蝶',
+    aspect: 1.2,
+    packs: ['mix', 'nature'],
+    vbW: 96,
+    vbH: 80,
+    renderInk: (det) => `
+      <path stroke-width="${det}" d="M 45 24 Q 40 11 34 10 M 51 24 Q 56 11 62 10" />
+      <path d="M 48 26 L 48 66" />
+      <path d="M 48 34 C 30 12 10 18 14 38 C 16 48 30 48 48 46" />
+      <path d="M 48 46 C 30 48 20 56 26 67 C 33 75 44 69 48 56" />
+      <path d="M 48 34 C 66 12 86 18 82 38 C 80 48 66 48 48 46" />
+      <path d="M 48 46 C 66 48 76 56 70 67 C 63 75 52 69 48 56" />
+    `,
+  },
+  {
+    id: 'paw',
+    name: '萌萌猫爪',
+    aspect: 1.0,
+    packs: ['mix', 'nature'],
+    vbW: 84,
+    vbH: 84,
+    renderInk: () => `
+      <path d="M 42 42 C 26 42 18 56 22 67 C 26 75 35 72 42 70 C 49 72 58 75 62 67 C 66 56 58 42 42 42 Z" />
+      <ellipse cx="20" cy="34" rx="7.5" ry="10" transform="rotate(-22 20 34)" />
+      <ellipse cx="35" cy="20" rx="7" ry="10" transform="rotate(-6 35 20)" />
+      <ellipse cx="52" cy="20" rx="7" ry="10" transform="rotate(8 52 20)" />
+      <ellipse cx="66" cy="35" rx="7.5" ry="10" transform="rotate(24 66 35)" />
     `,
   },
 ];
 
-function getMaxHeroes(richness: RichnessLevel, version: number): number {
-  const base = richness === 'light' ? 4 : richness === 'balanced' ? 6 : 8;
-  const bonus = version >= 5 ? 2 : version === 4 ? 0 : -1;
-  return Math.max(0, base + bonus);
-}
-
-export interface OccupiedInfo {
-  heroMask: boolean[][];
-  placements: HeroPlacement[];
-  renderedSvg: string;
-  bucketCount: number;
-  totalConflicts: number;
-}
-
-export function placeAndRenderHeroDoodles(
-  matrix: QRMatrixData,
-  bannerReserved: boolean[][],
-  themePack: ThemePackId,
-  richness: RichnessLevel,
-  inkColor: string,
-  bgColor: string,
-  penW: number,
-  modSize: number,
-  offsetX: number,
-  offsetY: number,
-  rand: RandFn,
-  healLevel: number,
-  hasBanner = true
-): OccupiedInfo {
-  const size = matrix.size;
-  const heroMask: boolean[][] = Array.from({ length: size }, () =>
-    Array.from({ length: size }, () => false)
-  );
-
-  if (themePack === 'minimal' || healLevel >= 4) {
-    return { heroMask, placements: [], renderedSvg: '', bucketCount: 0, totalConflicts: 0 };
-  }
-
-  const eligible = HERO_RECIPES.filter((r) => r.packs.includes(themePack));
-  const rawMax = getMaxHeroes(richness, matrix.version);
-  const maxHeroes =
-    healLevel === 3
-      ? Math.min(5, rawMax)
-      : healLevel === 2
-        ? Math.min(4, rawMax)
-        : healLevel === 1
-          ? Math.min(5, rawMax)
-          : rawMax;
-
-  // Tight Reed-Solomon 2x4 codeword-bucket budget so hero doodles pass at Level 0–1!
-  const scaleFactor = matrix.version >= 5 ? 1.5 : matrix.version === 4 ? 1.0 : 0.72;
-  const baseBuckets =
-    matrix.ecLevel === 'H'
-      ? healLevel === 3
-        ? 10 // banner omitted at level 3
-        : healLevel === 2
-          ? 6
-          : healLevel === 1
-            ? 8
-            : hasBanner
-              ? 10
-              : 15
-      : matrix.ecLevel === 'Q'
-        ? 6
-        : 0;
-  const maxBucketBudget = Math.floor(baseBuckets * scaleFactor);
-
-  if (maxBucketBudget <= 0 || maxHeroes <= 0) {
-    return { heroMask, placements: [], renderedSvg: '', bucketCount: 0, totalConflicts: 0 };
-  }
-
-  // Shuffle recipes deterministically; interleave iconic big heroes with compact 3x3–4x4 charms
-  const bigIds = new Set(['cat', 'donut', 'lightbulb', 'iceCream', 'watermelon', 'cloud', 'umbrella']);
-  const shuffledBig = eligible.filter((r) => bigIds.has(r.id)).sort(() => rand() - 0.5);
-  const shuffledSmall = eligible.filter((r) => !bigIds.has(r.id)).sort(() => rand() - 0.5);
-  const ordered: HeroRecipe[] = [];
-  const maxLen = Math.max(shuffledBig.length, shuffledSmall.length);
-  for (let i = 0; i < maxLen; i++) {
-    if (i < shuffledBig.length) ordered.push(shuffledBig[i]);
-    if (i < shuffledSmall.length) ordered.push(shuffledSmall[i]);
-  }
-
-  const placements: HeroPlacement[] = [];
-  const usedIds = new Set<string>();
-  const corruptedBuckets = new Set<string>();
-  let totalConflicts = 0;
-  const zoneCounts = [0, 0, 0, 0];
-  const svgParts: string[] = [];
-
-  for (const recipe of ordered) {
-    if (placements.length >= maxHeroes) break;
-    if (usedIds.has(recipe.id)) continue;
-
-    let best: {
-      r0: number;
-      c0: number;
-      score: number;
-      conflicts: number;
-      newBuckets: string[];
-      zone: number;
-    } | null = null;
-
-    for (let r0 = 0; r0 <= size - recipe.h; r0++) {
-      for (let c0 = 0; c0 <= size - recipe.w; c0++) {
-        let blocked = false;
-        let conflicts = 0;
-        let matches = 0;
-        const candBuckets = new Set<string>();
-
-        for (let dr = 0; dr < recipe.h && !blocked; dr++) {
-          for (let dc = 0; dc < recipe.w && !blocked; dc++) {
-            const r = r0 + dr;
-            const c = c0 + dc;
-            if (matrix.functional[r][c] || heroMask[r][c] || bannerReserved[r][c]) {
-              blocked = true;
-              break;
-            }
-            const want = recipe.mask[dr][dc];
-            const actual = matrix.modules[r][c] ? 1 : 0;
-            if (want !== -1) {
-              if (want === actual) {
-                matches++;
-              } else {
-                conflicts++;
-                const key = `${Math.floor(r / 4)}_${Math.floor(c / 2)}`;
-                if (!corruptedBuckets.has(key)) candBuckets.add(key);
-              }
-            }
-          }
-        }
-
-        if (blocked) continue;
-        if (corruptedBuckets.size + candBuckets.size > maxBucketBudget) continue;
-
-        const centerR = r0 + recipe.h / 2;
-        const centerC = c0 + recipe.w / 2;
-        const zone = (centerR < size / 2 ? 0 : 2) + (centerC < size / 2 ? 0 : 1);
-
-        let tooClose = false;
-        for (const p of placements) {
-          const d = Math.hypot(centerR - (p.r0 + p.h / 2), centerC - (p.c0 + p.w / 2));
-          if (d < Math.max(recipe.w, recipe.h) * 0.68 + 1.2) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-
-        const score =
-          matches * 2.8 -
-          candBuckets.size * 5.6 -
-          conflicts * 2.4 -
-          zoneCounts[zone] * 2.8 +
-          wobbleRange(rand, 1.4);
-        if (!best || score > best.score) {
-          best = { r0, c0, score, conflicts, newBuckets: Array.from(candBuckets), zone };
-        }
-      }
-    }
-
-    if (best) {
-      for (let dr = 0; dr < recipe.h; dr++) {
-        for (let dc = 0; dc < recipe.w; dc++) {
-          heroMask[best.r0 + dr][best.c0 + dc] = true;
-        }
-      }
-      for (const b of best.newBuckets) corruptedBuckets.add(b);
-      totalConflicts += best.conflicts;
-      zoneCounts[best.zone]++;
-      usedIds.add(recipe.id);
-      placements.push({
-        id: recipe.id,
-        name: recipe.name,
-        r0: best.r0,
-        c0: best.c0,
-        w: recipe.w,
-        h: recipe.h,
-        conflicts: best.conflicts,
-      });
-
-      const localIsDark = (dr: number, dc: number) => {
-        const r = best!.r0 + dr;
-        const c = best!.c0 + dc;
-        return r >= 0 && r < size && c >= 0 && c < size ? matrix.modules[r][c] : false;
-      };
-
-      svgParts.push(
-        wrapHeroSvg(recipe, {
-          x: offsetX + best.c0 * modSize,
-          y: offsetY + best.r0 * modSize,
-          wPx: recipe.w * modSize,
-          hPx: recipe.h * modSize,
-          penW,
-          ink: inkColor,
-          bg: bgColor,
-          isDark: localIsDark,
-        })
-      );
-    }
-  }
-
-  return {
-    heroMask,
-    placements,
-    renderedSvg: svgParts.join(''),
-    bucketCount: corruptedBuckets.size,
-    totalConflicts,
-  };
+export function getHeroRecipeById(id: string): HeroRecipe | undefined {
+  return HERO_RECIPES.find((r) => r.id === id);
 }

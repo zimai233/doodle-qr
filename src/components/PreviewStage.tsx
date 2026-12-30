@@ -113,8 +113,8 @@ export function PreviewStage({ result, busy, expectedContent }: PreviewStageProp
               </span>
               <span className="verify-meta">
                 <span>V{v.version} · {v.gridSize}×{v.gridSize}</span>
-                <span>容错 {v.ecLevel}</span>
-                <span>{v.heroCount} 个大涂鸦</span>
+                <span>QArt · {v.ecLevel}</span>
+                <span>{v.heroCount} 个可爱涂鸦</span>
               </span>
             </div>
 
@@ -134,24 +134,22 @@ export function PreviewStage({ result, busy, expectedContent }: PreviewStageProp
                   {expectedContent}
                 </div>
                 <div>
-                  <strong>高清实测解码 (520px)：</strong>
+                  <strong>高清实测解码 (560px)：</strong>
                   {v.crispDecoded ?? '未能解码'}
                 </div>
                 <div>
-                  <strong>模拟模糊解码 (320px)：</strong>
+                  <strong>模拟模糊解码 (340px)：</strong>
                   {v.blurDecoded ?? '未能解码'}
                 </div>
                 <div>
-                  <strong>渲染优化等级：</strong>Level {v.healLevel}（
+                  <strong>QArt 融合等级：</strong>Level {v.healLevel}（
                   {v.healLevel === 0
-                    ? '全量手绘原稿 · 无打点'
+                    ? '全量插画零损融合'
                     : v.healLevel === 1
-                      ? '微调线条权重 · 无打点'
+                      ? '微调局部断笔 · 保留全部插画'
                       : v.healLevel === 2
-                        ? '精简高冲突插画 · 无打点'
-                        : v.healLevel === 3
-                          ? '保留精选插画 · 无打点'
-                          : '纯净涂鸦保底模式'}
+                        ? '强化中心采样 · 保留全部插画'
+                        : '高可靠手绘模式 · 保留全部插画'}
                   ）
                 </div>
                 {heroNames.length > 0 && (
